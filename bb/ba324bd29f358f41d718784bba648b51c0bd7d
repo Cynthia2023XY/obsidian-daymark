@@ -1,0 +1,53 @@
+src/main.ts
+  s_fa86a5005e3a64::t_04bd103ba5bf1a 304-306
+  s_fa86a5005e3a64::t_c1c339d2f55044 334-335
+  s_fa86a5005e3a64::t_0c1d24c2796d5f 1-2,4,46-47,182-188,297-300,311-333,336-343
+  s_fa86a5005e3a64::t_0c1d537288ea38 48-54,280-282,285-296,301-303,307-310,344-348,378-379,395-415
+styles.css
+  s_fa86a5005e3a64::t_0c1d537288ea38 274-276
+tests/main-test.ts
+  s_fa86a5005e3a64::t_b982f3cba46211 792-794,808-810
+  s_fa86a5005e3a64::t_c1c339d2f55044 1,6,721-723,732-735,739-791,795
+  s_fa86a5005e3a64::t_04bd103ba5bf1a 141,709-720,724-731,736-738,796-807,811-814,818-826
+  s_fa86a5005e3a64::t_970e75f1fdadc8 815-817
+manifest.json
+  s_fa86a5005e3a64::t_08fbc9a308f849 4
+package.json
+  s_fa86a5005e3a64::t_08fbc9a308f849 3
+tests/ui-test.ts
+  s_fa86a5005e3a64::t_04bd103ba5bf1a 248-262,266-288
+  s_fa86a5005e3a64::t_b982f3cba46211 263-265
+preview/entry.ts
+  s_fa86a5005e3a64::t_04bd103ba5bf1a 35-36
+src/ui.ts
+  s_fa86a5005e3a64::t_0c1d537288ea38 27-28,33-34,417-418,425-428,437-440,443-472
+  s_fa86a5005e3a64::t_361d80b737b757 473
+README.md
+  s_fa86a5005e3a64::t_08fbc9a308f849 3,34-35,86,100,104-108
+  s_fa86a5005e3a64::t_8fc0095b4c8698 109
+versions.json
+  s_fa86a5005e3a64::t_08fbc9a308f849 11-12
+esbuild.config.mjs
+  s_fa86a5005e3a64::t_0c1d24c2796d5f 13
+tests/obsidian-mock.ts
+  s_fa86a5005e3a64::t_c1c339d2f55044 1,29-33,81-82,99-101
+  s_fa86a5005e3a64::t_442e29e318bc8d 102
+package-lock.json
+  s_fa86a5005e3a64::t_94d31392d75b76 3,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bbba324bd29f358f41d718784bba648b51c0bd7d",
+  "prompts": {},
+  "sessions": {
+    "s_fa86a5005e3a64": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253e8-d7ec-7482-aaa1-a7ff1a65ccfd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "dingxinyi.2 <dingxinyi.2@jd.com>"
+    }
+  }
+}
