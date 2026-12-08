@@ -1,0 +1,36 @@
+package.json
+  s_89f135faa420da::t_4424775b18da7f 3
+README.md
+  s_89f135faa420da::t_4424775b18da7f 3,98,102-104
+  s_89f135faa420da::t_f211d3f1a98960 105
+manifest.json
+  s_89f135faa420da::t_4424775b18da7f 4
+versions.json
+  s_89f135faa420da::t_4424775b18da7f 10-11
+tests/main-test.ts
+  s_89f135faa420da::t_ddd4164af314d3 79,86,203
+  s_89f135faa420da::t_d58418dda5390d 3,62-63,80,87-90,181-202,204-206,209,211,213-214,236-247,249-253,255,257-259
+  s_89f135faa420da::t_1b1b58c390b3cb 81,150,207-208,210,212,215-235,248,254,256
+src/main.ts
+  s_89f135faa420da::t_01cbfccfa5da50 279-280
+  s_89f135faa420da::t_e2cfd8556133f0 261,263,266-271
+  s_89f135faa420da::t_718e80efa2bd76 272-278,281-282
+package-lock.json
+  s_89f135faa420da::t_6c5935aa956257 3,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a46d52e2cc448d0ebf00dff59ac3a1a1317637d6",
+  "prompts": {},
+  "sessions": {
+    "s_89f135faa420da": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253ce-29fc-7c21-ac8c-a3daf5292dde",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "dingxinyi.2 <dingxinyi.2@jd.com>"
+    }
+  }
+}
