@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryVault } from "./helpers";
+import type { Item } from "../src/domain";
 import { noteContent } from "../src/repository";
 import { Menu, notices, Plugin, TFile } from "./obsidian-mock";
 import DaymarkPlugin from "../src/main";
@@ -58,8 +59,8 @@ function pluginFixture(): {
   let ready: () => void = () => undefined;
   // 保存当前处理阶段的事实结果，供后续校验与展示
   const newLeaf = (side = "main"): any => {
-    // 读取当前运行阶段，驱动计时文字与交互状态
-    let state = { compact: false, inbox: false };
+    // 保存日历配置或笔记文件路径，模拟标签页的持久视图状态
+    let state: Record<string, unknown> = { compact: false, inbox: false };
     // 取得当前工作区目标页签，承载独立视图
     const leaf = {
       type: "",
@@ -75,11 +76,18 @@ function pluginFixture(): {
         leaves.splice(leaves.indexOf(leaf), 1);
       }),
       view: { getState: () => state },
+      // 标签页在笔记视图尚未加载时仍可以返回保存的状态
+      getViewState: () => ({ type: leaf.type, state }),
+      loadIfDeferred: vi.fn(async () => undefined),
       setViewState: vi.fn(async (next: any) => {
         leaf.type = next.type;
         state = next.state ?? state;
       }),
-      openFile: vi.fn(async () => undefined),
+      // 打开的笔记会成为后续点击可复用的 Markdown 标签页
+      openFile: vi.fn(async (file: TFile) => {
+        leaf.type = "markdown";
+        state = { file: file.path };
+      }),
     };
     leaves.push(leaf);
     return leaf;
@@ -139,6 +147,7 @@ function pluginFixture(): {
       getLeavesOfType: (type: string) =>
         leaves.filter((leaf) => leaf.type === type),
       revealLeaf: vi.fn(),
+      setActiveLeaf: vi.fn(),
       leftSplit: leftRoot,
       rightSplit: rightRoot,
       detachLeavesOfType: vi.fn(),
@@ -169,6 +178,85 @@ function unload(plugin: DaymarkPlugin, mock: Plugin): void {
 }
 /** 常用命令、默认侧栏、设置卡片和右键行为 */
 describe("单日插件宿主", () => {
+  // 对应模拟仓库中已有的待办笔记
+  const item: Item = {
+    path: "Daylane/Items/事项.md",
+    title: "事项",
+    status: "open",
+    rolloverCount: 0,
+    legacy: false,
+  };
+
+  it("按完整路径切换到已打开但尚未加载的待办笔记标签页", async () => {
+    // 模拟同名笔记先于待办笔记打开的工作区
+    const { plugin, leaves } = pluginFixture();
+    await plugin.app.workspace.getLeaf("tab").setViewState({
+      type: "markdown",
+      state: { file: "其他目录/事项.md" },
+    });
+    // 后台标签页只通过持久视图状态提供文件路径
+    const background = plugin.app.workspace.getLeaf("split");
+    await background.setViewState({
+      type: "markdown",
+      state: { file: item.path },
+    });
+    leaves[1].view.getState = () => ({});
+
+    await plugin.open(item);
+
+    expect(background.loadIfDeferred).toHaveBeenCalledOnce();
+    expect(plugin.app.workspace.setActiveLeaf).toHaveBeenCalledExactlyOnceWith(
+      background,
+      { focus: true },
+    );
+    expect(plugin.app.workspace.revealLeaf).not.toHaveBeenCalled();
+    expect(background.openFile).not.toHaveBeenCalled();
+    expect(leaves).toHaveLength(2);
+  });
+
+  it("待办笔记已在侧栏打开时展开侧栏并激活原标签页", async () => {
+    // 模拟已打开待办笔记但仍折叠的左侧栏
+    const { plugin, leaves, expand } = pluginFixture();
+    // 左侧栏里的原有笔记标签页
+    const sidebarNote = plugin.app.workspace.getLeftLeaf(false)!;
+    await sidebarNote.setViewState({
+      type: "markdown",
+      state: { file: item.path },
+    });
+
+    await plugin.open(item);
+
+    expect(expand).toHaveBeenCalledOnce();
+    expect(plugin.app.workspace.setActiveLeaf).toHaveBeenCalledExactlyOnceWith(
+      sidebarNote,
+      { focus: true },
+    );
+    expect(plugin.app.workspace.revealLeaf).not.toHaveBeenCalled();
+    expect(leaves).toHaveLength(1);
+  });
+
+  it("笔记首次打开时新建标签页，之后再次点击时复用", async () => {
+    // 从没有打开待办笔记的工作区开始
+    const { plugin, leaves } = pluginFixture();
+
+    await plugin.open(item);
+
+    expect(leaves).toHaveLength(1);
+    expect(leaves[0].openFile).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ path: item.path }),
+    );
+    expect(plugin.app.workspace.setActiveLeaf).not.toHaveBeenCalled();
+
+    await plugin.open(item);
+
+    expect(leaves).toHaveLength(1);
+    expect(leaves[0].openFile).toHaveBeenCalledOnce();
+    expect(plugin.app.workspace.setActiveLeaf).toHaveBeenCalledExactlyOnceWith(
+      leaves[0],
+      { focus: true },
+    );
+  });
+
   it("宿主延迟加载样式后按实际尺寸恢复位置，卸载释放尺寸监听", async () => {
     // 模拟 Obsidian 在插件加载完成后才注入主题和插件样式
     let resized = (): void => undefined;

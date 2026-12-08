@@ -258,12 +258,28 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
   create(date?: string): void {
     new ItemModal(this.app, this, date).open();
   }
-  /** 标题点击只打开文档，不打开复杂编辑表单 */
+  /** 点击事项标题时优先切换到已打开的笔记标签页 */
   async open(item: Item): Promise<void> {
-    // 确认文件仍存在，避免向已删除或替换的路径写入
+    // 确认待办仍关联到一个存在的笔记文件
     const file = this.app.vault.getAbstractFileByPath(item.path);
     if (!(file instanceof TFile)) throw new Error("事项文件不存在");
-    await this.app.workspace.getLeaf("tab").openFile(file);
+    // 获取能遍历不同标签组并切换焦点的工作区
+    const workspace = this.app.workspace;
+    // 通过视图状态匹配完整路径，也能识别尚未加载的后台标签页
+    const existing = workspace
+      .getLeavesOfType("markdown")
+      .find((leaf) => leaf.getViewState().state?.file === file.path);
+    if (!existing) {
+      await workspace.getLeaf("tab").openFile(file);
+      return;
+    }
+
+    // 确保侧栏里的笔记可见，然后直接激活标签页以避免闪烁提示
+    const root = existing.getRoot();
+    if (root === workspace.leftSplit) workspace.leftSplit.expand();
+    else if (root === workspace.rightSplit) workspace.rightSplit.expand();
+    await existing.loadIfDeferred();
+    workspace.setActiveLeaf(existing, { focus: true });
   }
   /** 列表删除入口直接按配置回收或移除专属属性 */
   remove(item: Item): void {

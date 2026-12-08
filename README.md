@@ -1,6 +1,6 @@
 # Daymark - Chinese Holiday Calendar
 
-面向每日重要事项的 Obsidian 桌面插件。中国法定节假日和调休上班日离线展示；未完成事项自动顺延，过多顺延的事项进入待办箱。作者：Cynthia Ding。当前版本 0.2.9，最低 Obsidian 1.7.4。
+面向每日重要事项的 Obsidian 桌面插件。中国法定节假日和调休上班日离线展示；未完成事项自动顺延，过多顺延的事项进入待办箱。作者：Cynthia Ding。当前版本 0.2.10，最低 Obsidian 1.7.4。
 
 显示名称已从 Daylane 改为 Daymark，中文称“每日要事”。为兼容既有笔记与配置，插件 ID 为 daymark-chinese-calendar，YAML 属性仍使用 daylane- 前缀，代码块语言仍为 daylane，默认目录仍为 Daylane/Items。GitHub 仓库及本地源码目录为 obsidian-daymark，安装目录为 .obsidian/plugins/daymark-chinese-calendar。
 
@@ -95,9 +95,13 @@ month 也可为 YYYY-MM。interactive: false 禁止创建、完成、删除与�
 
 ## 本地安装与开发
 
-运行 npm install、npm run test:run、npm run package。将 dist/daymark-chinese-calendar 的 main.js、manifest.json、styles.css 复制到目标库 .obsidian/plugins/daymark-chinese-calendar，保留已有 data.json，然后重新加载插件。发行压缩包为 dist/daymark-chinese-calendar-0.2.3.zip。发布准备与本地验收不等于已通过社区市场审核；目录状态以官方页面为准。
+运行 npm install、npm run test:run、npm run package。将 dist/daymark-chinese-calendar 的 main.js、manifest.json、styles.css 复制到目标库 .obsidian/plugins/daymark-chinese-calendar，保留已有 data.json，然后重新加载插件。发行压缩包为 dist/daymark-chinese-calendar-0.2.10.zip。发布准备与本地验收不等于已通过社区市场审核；目录状态以官方页面为准。
 
 [改造方案](docs/change-plan.md) · [验证报告](docs/verification-report.md) · [宿主验收清单](docs/manual-verification.md)
+
+### 0.2.10 更新
+
+- 点击待办时复用已打开的笔记标签页，切换时取消闪烁提示。笔记尚未打开时会新建标签页。
 
 ### 0.2.9 更新
 
