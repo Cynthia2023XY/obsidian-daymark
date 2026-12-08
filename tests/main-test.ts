@@ -1,8 +1,9 @@
+import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryVault } from "./helpers";
 import type { Item } from "../src/domain";
 import { noteContent } from "../src/repository";
-import { Menu, notices, Plugin, TFile } from "./obsidian-mock";
+import { editorInfoField, Menu, notices, Plugin, TFile } from "./obsidian-mock";
 import DaymarkPlugin from "../src/main";
 /** 仅模拟日期，不冻结首扫分批让步 */
 beforeEach(() => {
@@ -137,6 +138,7 @@ function pluginFixture(): {
         storage.rename(file.path, target),
     },
     workspace: {
+      getActiveFile: () => new TFile("日志/工作记录.md"),
       // 主窗口悬浮控件挂载到工作区，不创建侧栏叶子
       containerEl: document.body,
       getLeaf: () => newLeaf(),
@@ -702,6 +704,124 @@ describe("单日插件宿主", () => {
     await vi.waitFor(() =>
       expect(plugin.repository.items()[0].highlighted).toBe(false),
     );
+    unload(plugin, mock);
+  });
+  it("原生拖动解析同名笔记的完整路径，接口不可用时提示复制链接", async () => {
+    // 使用真实事项和同名文件验证拖动数据中的文件身份
+    const { plugin, mock, storage } = pluginFixture();
+    storage.files.set("另一个目录/事项.md", "");
+    await plugin.onload();
+    // 记录宿主原生拖动收到的实际文件和数据
+    const dragData = { type: "file" };
+    // 模拟拖动能力存在的 Obsidian 版本
+    const manager = { dragFile: vi.fn(() => dragData), onDragStart: vi.fn() };
+    mock.app.dragManager = manager;
+    // jsdom 使用普通可取消事件即可验证宿主调用边界
+    const event = new Event("dragstart", { cancelable: true }) as DragEvent;
+    // 检查原生拖动同时携带可供编辑器识别的事项路径
+    const setData = vi.fn();
+    Object.defineProperty(event, "dataTransfer", { value: { setData } });
+    // 使用索引记录的完整路径选择目标事项
+    const item = plugin.repository.items()[0];
+    expect(plugin.startItemDrag(item, event)).toBe(true);
+    expect(manager.dragFile).toHaveBeenCalledWith(
+      event,
+      new TFile("Daylane/Items/事项.md"),
+    );
+    expect(manager.onDragStart).toHaveBeenCalledWith(event, dragData);
+    expect(setData).toHaveBeenCalledWith(
+      "application/x-daymark-item",
+      "Daylane/Items/事项.md",
+    );
+    mock.app.dragManager = undefined;
+    expect(plugin.startItemDrag(item, event)).toBe(false);
+    expect(notices).toContain("当前无法拖动事项，可右键复制内部链接。");
+    unload(plugin, mock);
+  });
+  it("Daymark 事项连续投到文末会逐条换行，其他投放仍由宿主处理", async () => {
+    // 使用实际插件注册的扩展和真实 CodeMirror 文档状态
+    const { plugin, mock } = pluginFixture();
+    await plugin.onload();
+    // 记录链接生成使用的是接收投放的笔记
+    const generateMarkdownLink = vi.fn(() => "[[事项]]");
+    mock.app.fileManager.generateMarkdownLink = generateMarkdownLink;
+    // 模拟宿主普通投放处理器，检测插件是否正确让出事件
+    const nativeDrop = vi.fn(() => true);
+    // 给编辑器挂载不同于活动笔记的目标笔记
+    const view = new EditorView({
+      doc: "[[已有事项]]",
+      extensions: [
+        editorInfoField.init(() => ({ file: new TFile("索引/待办.md") })),
+        EditorView.domEventHandlers({ drop: nativeDrop }),
+        ...mock.editorExtensions,
+      ],
+      parent: document.body,
+    });
+    // jsdom 没有布局，落点坐标由测试转换为文档偏移
+    const position = vi.spyOn(view, "posAtCoords");
+    // 为每次投放构造对应的 Daymark 数据或普通文件拖动数据
+    const drop = (path = "") => {
+      // 使用 DOM 事件走真实的扩展优先级和默认行为处理
+      const event = new MouseEvent("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: {
+          getData: (type: string) =>
+            type === "application/x-daymark-item" ? path : "",
+        },
+      });
+      view.contentDOM.dispatchEvent(event);
+    };
+    // 连续两次落在文末，中间无需主动回车
+    const itemPath = "Daylane/Items/事项.md";
+    position.mockImplementation(() => view.state.doc.length);
+    drop(itemPath);
+    drop(itemPath);
+    expect(view.state.doc.toString()).toBe("[[已有事项]]\n[[事项]]\n[[事项]]");
+    expect(view.state.selection.main.head).toBe(view.state.doc.length);
+    expect(generateMarkdownLink).toHaveBeenCalledWith(
+      new TFile(itemPath),
+      "索引/待办.md",
+    );
+    expect(nativeDrop).not.toHaveBeenCalled();
+    drop();
+    position.mockReturnValueOnce(2);
+    drop(itemPath);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "\n" } });
+    drop(itemPath);
+    expect(nativeDrop).toHaveBeenCalledTimes(3);
+    expect(view.state.doc.toString()).toBe(
+      "[[已有事项]]\n[[事项]]\n[[事项]]\n",
+    );
+    view.destroy();
+    unload(plugin, mock);
+  });
+  it("只读事项菜单只允许复制链接，使用当前笔记作为链接来源", async () => {
+    // 复用实际菜单回调，验证内容通过宿主接口生成
+    const { plugin, mock } = pluginFixture();
+    await plugin.onload();
+    // 模拟公开链接生成接口返回的内容
+    const generateMarkdownLink = vi.fn(() => "[[Daylane/Items/事项]]");
+    mock.app.fileManager.generateMarkdownLink = generateMarkdownLink;
+    // 通过菜单事件所属窗口的剪贴板记录写入内容
+    const writeText = vi.fn(async () => undefined);
+    // 菜单事件所在窗口提供平台剪贴板替身
+    const view = {
+      navigator: { clipboard: { writeText } },
+    } as unknown as Window;
+    // 模拟分离窗口，避免修改真实全局剪贴板配置
+    const event = new MouseEvent("contextmenu");
+    Object.defineProperty(event, "view", { value: view });
+    plugin.context(plugin.repository.items()[0], event, false);
+    expect(Menu.last!.entries.map((entry) => entry.title)).toEqual([
+      "复制内部链接",
+    ]);
+    Menu.last!.entries[0].action!();
+    await vi.waitFor(() => expect(notices).toContain("已复制内部链接"));
+    expect(generateMarkdownLink).toHaveBeenCalledWith(
+      new TFile("Daylane/Items/事项.md"),
+      "日志/工作记录.md",
+    );
+    expect(writeText).toHaveBeenCalledWith("[[Daylane/Items/事项]]");
     unload(plugin, mock);
   });
   it("右键菜单有改期和待办箱入口，不增加自动记录", async () => {

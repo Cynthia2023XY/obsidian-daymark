@@ -1,6 +1,6 @@
 # Daymark - Chinese Holiday Calendar
 
-面向每日重要事项的 Obsidian 桌面插件。中国法定节假日和调休上班日离线展示；未完成事项自动顺延，过多顺延的事项进入待办箱。作者：Cynthia Ding。当前版本 0.2.10，最低 Obsidian 1.7.4。
+面向每日重要事项的 Obsidian 桌面插件。中国法定节假日和调休上班日离线展示；未完成事项自动顺延，过多顺延的事项进入待办箱。作者：Cynthia Ding。当前版本 0.2.11，最低 Obsidian 1.7.4。
 
 显示名称已从 Daylane 改为 Daymark，中文称“每日要事”。为兼容既有笔记与配置，插件 ID 为 daymark-chinese-calendar，YAML 属性仍使用 daylane- 前缀，代码块语言仍为 daylane，默认目录仍为 Daylane/Items。GitHub 仓库及本地源码目录为 obsidian-daymark，安装目录为 .obsidian/plugins/daymark-chinese-calendar。
 
@@ -30,6 +30,8 @@ Automatic rollover is enabled by default and changes past open items' dates and 
 插件加载后默认将日历放入左侧文件列表所在的标签组，不拆分上下侧栏，不抢占正在编辑的文档。侧栏、独立页面与 daylane 代码块共用同一月历：周一开始、红点表示事项、休／班角标表示法定节假日和调休工作日。点击日期查看下方事项，双击日期或点击“添加重要事项”只需输入名称。勾选完成，点击标题打开笔记，× 删除。已完成事项默认仍显示。事项较多时可在侧栏内容区向下滚动，访问底部添加按钮。“查看待办箱”旁提供“折叠已完成 / 展开已完成”按钮：折叠后已完成事项集中在带数量的分组中，可点击分组标题单独展开；未完成事项始终显示。折叠状态仅保留在当前日历实例中，切换日期或待办箱仍沿用，重新打开面板后恢复默认展开。
 
 新文件直接存放在配置目录，标题为二级标题。重名使用“名称 1.md”“名称 2.md”，不覆盖已有普通文档。列表右键可指定日期、移到下一自然日／工作日、放入待办箱和删除。默认删除整篇笔记并使用宿主回收机制；实验性设置可改成只删除插件专属 YAML 属性。
+
+将事项标题拖入编辑器即可插入内部链接。拖到非空笔记的末尾时，链接会自动另起一行；末尾已有空行时可直接拖到空行。也可以右键选择“复制内部链接”。
 
 右键选择“高亮事项”后，事项显示浅蓝色背景，所属日期的红点旁增加蓝点；再次右键选择“取消高亮”即可恢复。高亮状态保存在笔记属性中，完成、改期或移入待办箱后仍保留，侧栏、独立日历和内嵌日历同步显示。
 
@@ -81,7 +83,7 @@ month: current
 interactive: true
 ~~~
 
-month 也可为 YYYY-MM。interactive: false 禁止创建、完成、删除与改期，仍可导航、查看待办箱和打开笔记。
+month 也可为 YYYY-MM。interactive: false 禁止创建、完成、删除与改期，仍可导航、查看待办箱、打开笔记、拖动事项和复制内部链接。
 
 ## 从开发版迁移插件配置
 
@@ -95,9 +97,15 @@ month 也可为 YYYY-MM。interactive: false 禁止创建、完成、删除与�
 
 ## 本地安装与开发
 
-运行 npm install、npm run test:run、npm run package。将 dist/daymark-chinese-calendar 的 main.js、manifest.json、styles.css 复制到目标库 .obsidian/plugins/daymark-chinese-calendar，保留已有 data.json，然后重新加载插件。发行压缩包为 dist/daymark-chinese-calendar-0.2.10.zip。发布准备与本地验收不等于已通过社区市场审核；目录状态以官方页面为准。
+运行 npm install、npm run test:run、npm run package。将 dist/daymark-chinese-calendar 的 main.js、manifest.json、styles.css 复制到目标库 .obsidian/plugins/daymark-chinese-calendar，保留已有 data.json，然后重新加载插件。发行压缩包为 dist/daymark-chinese-calendar-0.2.11.zip。发布准备与本地验收不等于已通过社区市场审核；目录状态以官方页面为准。
 
 [改造方案](docs/change-plan.md) · [验证报告](docs/verification-report.md) · [宿主验收清单](docs/manual-verification.md)
+
+### 0.2.11 更新
+
+- 支持从侧栏日历、独立日历、待办箱和内嵌日历拖动事项标题，在编辑器里插入内部链接。
+- 链接拖到非空文件末尾时自动另起一行，方便连续添加多条事项。
+- 事项右键菜单新增“复制内部链接”，只读内嵌日历同样支持拖动与复制。
 
 ### 0.2.10 更新
 

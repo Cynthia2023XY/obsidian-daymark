@@ -24,12 +24,14 @@ export interface UiHost {
   create(date?: string): void;
   /** 点击名称打开原文 */
   open(item: Item): Promise<void>;
+  /** 由支持原生拖动的宿主发起事项文件拖动 */
+  startItemDrag?(item: Item, event: DragEvent): boolean;
   /** 删除或解除事项身份 */
   remove(item: Item): void;
   /** 只改变完成状态 */
   status(item: Item, status: Item["status"]): Promise<void>;
-  /** 右键菜单承载手动改期，避免列表按钮堆叠 */
-  context(item: Item, event: MouseEvent): void;
+  /** 右键可复制内部链接，允许编辑时再提供改期等操作 */
+  context(item: Item, event: MouseEvent, canEdit: boolean): void;
   /** 打开配置中的旧数据迁移预览 */
   migrate(): void;
   /** 可见错误出口 */
@@ -412,14 +414,18 @@ export class CalendarPanel {
             check.disabled = this.options.interactive === false || item.legacy;
           });
       });
-      button(
+      // 保留标题按钮的鼠标和键盘打开行为，并在标题上提供拖动
+      const itemTitle = button(
         row,
         item.title,
         () => this.host.open(item),
         this.host.notify,
         "daylane-item-title",
       );
-      if (this.options.interactive !== false && !item.legacy) {
+      if (this.host.startItemDrag) this.bindItemDrag(itemTitle, item);
+      // 只读和旧格式事项仍可复制链接，菜单不提供写入操作
+      const canEdit = this.options.interactive !== false && !item.legacy;
+      if (canEdit) {
         button(
           row,
           "×",
@@ -427,12 +433,43 @@ export class CalendarPanel {
           this.host.notify,
           "daylane-delete",
         ).setAttribute("aria-label", "删除 " + item.title);
-        row.addEventListener("contextmenu", (event) => {
-          event.preventDefault();
-          this.host.context(item, event);
-        });
       }
+      row.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        this.host.context(item, event, canEdit);
+      });
     }
+  }
+  /** 只让标题发起拖动，并拦截同一次拖动手势产生的误点击 */
+  private bindItemDrag(title: HTMLButtonElement, item: Item): void {
+    // 拖动开始后一直拦截鼠标点击，结束时保留短暂窗口
+    let suppressClickUntil = 0;
+    title.draggable = true;
+    title.addEventListener("pointerdown", () => {
+      // 下一次主动点击不必等待上一次拖动的保护窗口
+      suppressClickUntil = 0;
+    });
+    title.addEventListener("dragstart", (event) => {
+      suppressClickUntil = Infinity;
+      if (this.host.startItemDrag?.(item, event)) return;
+      // 取消浏览器默认拖动；启动失败时宿主不会派发 dragend
+      event.preventDefault();
+      suppressClickUntil = Date.now() + 250;
+    });
+    title.addEventListener("dragend", () => {
+      suppressClickUntil = Date.now() + 250;
+    });
+    title.addEventListener(
+      "click",
+      (event) => {
+        // 键盘激活按钮没有鼠标点击计数，仍可正常打开事项
+        if (event.detail > 0 && Date.now() < suppressClickUntil) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      },
+      true,
+    );
   }
   /** 卸载不会清空共享仓库，只取消当前订阅 */
   dispose(): void {

@@ -32,8 +32,8 @@ async function mountPreview(): Promise<void> {
       void repository.removeItem(item, false);
     },
     migrate: () => window.alert("真实迁移入口位于 Obsidian 设置"),
-    context: (item, event) => {
-      event.preventDefault();
+    context: (item, _event, canEdit) => {
+      if (!canEdit) return;
       // 按本地自然日计算排期，避开 UTC 解析偏移
       const date = window.prompt("安排日期，留空进入待办箱", item.date ?? "");
       if (date !== null)

@@ -10,7 +10,7 @@ const builder = await context({
   format: "cjs",
   target: "es2022",
   platform: "browser",
-  external: ["obsidian"],
+  external: ["obsidian", "@codemirror/state", "@codemirror/view"],
   sourcemap: watching ? "inline" : false,
   minify: false,
   logLevel: "info",

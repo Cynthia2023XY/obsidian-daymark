@@ -245,6 +245,47 @@ describe("红点月历和单日事项列表", () => {
     ).toHaveLength(2);
     panel.dispose();
   });
+  it("只读待办箱可从标题拖动，拖动结束后仅抑制同一手势的点击", async () => {
+    // 在待办箱中创建真实事项，宿主只模拟原生拖动
+    const host = await hostFixture();
+    await host.repository.create({ title: "可链接的事项" });
+    host.startItemDrag = vi.fn(() => true);
+    // 用只读入口验证拖动和复制与事项编辑权限独立
+    const root = document.createElement("div");
+    // 待办箱和日历共用同一条标题交互路径
+    const panel = new CalendarPanel(root, host, {
+      inbox: true,
+      interactive: false,
+    });
+    // 标题是本行唯一的拖动发起点
+    const title = root.querySelector<HTMLButtonElement>(".daylane-item-title")!;
+    expect(title.draggable).toBe(true);
+    expect(root.querySelector<HTMLInputElement>("input")?.draggable).toBe(
+      false,
+    );
+    // jsdom 不执行原生落点，通过事件验证 UI 和宿主的交互契约
+    const dragStart = new Event("dragstart", { cancelable: true });
+    title.dispatchEvent(dragStart);
+    expect(host.startItemDrag).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "可链接的事项" }),
+      dragStart,
+    );
+    title.dispatchEvent(new Event("dragend"));
+    title.dispatchEvent(new MouseEvent("click", { detail: 1 }));
+    await Promise.resolve();
+    expect(host.open).not.toHaveBeenCalled();
+    title.dispatchEvent(new Event("pointerdown"));
+    title.dispatchEvent(new MouseEvent("click", { detail: 1 }));
+    await Promise.resolve();
+    expect(host.open).toHaveBeenCalledTimes(1);
+    title.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    expect(host.context).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "可链接的事项" }),
+      expect.any(MouseEvent),
+      false,
+    );
+    panel.dispose();
+  });
   it("待办箱在同面板切换，完成项不被隐藏", async () => {
     // 模拟宿主动作边界，组件使用真实业务服务
     const host = await hostFixture();

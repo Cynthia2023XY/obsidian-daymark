@@ -1,4 +1,7 @@
+import { Prec } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import {
+  editorInfoField,
   ItemView,
   MarkdownRenderChild,
   Menu,
@@ -40,6 +43,15 @@ import {
 const CALENDAR_VIEW = "daymark-chinese-calendar-calendar";
 /** 番茄钟保持独立视图 */
 const TIMER_VIEW = "daymark-chinese-calendar-timer";
+/** 标记由 Daymark 发起的拖动，值为事项笔记的完整路径 */
+const ITEM_DRAG_TYPE = "application/x-daymark-item";
+/** Obsidian 内部文件拖动能力，由宿主负责编辑器落点与链接格式 */
+interface NativeDragManager {
+  /** 按实际笔记文件生成宿主拖动数据 */
+  dragFile(event: DragEvent, file: TFile): unknown;
+  /** 启动 Obsidian 原生文件拖动 */
+  onDragStart(event: DragEvent, data: unknown): void;
+}
 /** 单日重要事项与独立番茄钟的公开宿主 */
 export default class DaymarkPlugin extends Plugin implements UiHost {
   /** 精简设置，不持久化被移除的旧开关 */
@@ -167,6 +179,13 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
     );
     this.registerView(CALENDAR_VIEW, (leaf) => new CalendarView(leaf, this));
     this.registerView(TIMER_VIEW, (leaf) => new FocusView(leaf, this));
+    this.registerEditorExtension(
+      Prec.highest(
+        EditorView.domEventHandlers({
+          drop: (event, view) => this.dropItemAtEnd(event, view),
+        }),
+      ),
+    );
     this.registerMarkdownCodeBlockProcessor(
       "daylane",
       (source, container, context) => {
@@ -258,11 +277,75 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
   create(date?: string): void {
     new ItemModal(this.app, this, date).open();
   }
-  /** 点击事项标题时优先切换到已打开的笔记标签页 */
-  async open(item: Item): Promise<void> {
-    // 确认待办仍关联到一个存在的笔记文件
+  /** 按完整路径查找事项笔记，避免同名误链或访问已删除的文件 */
+  private itemFile(item: Item): TFile {
+    // 每次操作重新解析事项路径，避免持有过期的文件引用
     const file = this.app.vault.getAbstractFileByPath(item.path);
     if (!(file instanceof TFile)) throw new Error("事项文件不存在");
+    return file;
+  }
+  /** 通过 Obsidian 发起原生拖动，能力不可用时保留复制链接入口 */
+  startItemDrag(item: Item, event: DragEvent): boolean {
+    // 检查宿主接口能否接管本次拖动
+    const manager = (this.app as { dragManager?: NativeDragManager })
+      .dragManager;
+    try {
+      if (
+        typeof manager?.dragFile === "function" &&
+        typeof manager.onDragStart === "function"
+      ) {
+        // 让原生文件拖动与文末处理使用同一个实际笔记
+        const file = this.itemFile(item);
+        manager.onDragStart(event, manager.dragFile(event, file));
+        event.dataTransfer?.setData(ITEM_DRAG_TYPE, file.path);
+        return true;
+      }
+    } catch (error) {
+      this.notify(
+        `无法拖动事项：${error instanceof Error ? error.message : String(error)}。可右键复制内部链接。`,
+      );
+      return false;
+    }
+    this.notify("当前无法拖动事项，可右键复制内部链接。");
+    return false;
+  }
+  /** 将投到非空文末的事项链接放到下一行，其他落点交给宿主 */
+  private dropItemAtEnd(event: DragEvent, view: EditorView): boolean {
+    if (event.defaultPrevented || view.state.readOnly) return false;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return false;
+    // 只接管从 Daymark 事项标题发起的拖动
+    const itemPath = event.dataTransfer?.getData(ITEM_DRAG_TYPE);
+    if (!itemPath) return false;
+    // 根据鼠标实际落点判断是否在有内容的文末
+    const lastLine = view.state.doc.line(view.state.doc.lines);
+    if (!lastLine.text.trim()) return false;
+    if (
+      view.posAtCoords({ x: event.clientX, y: event.clientY }, false) !==
+      lastLine.to
+    )
+      return false;
+    // 以接收拖放的笔记为来源，遵循 Obsidian 的链接格式和相对路径设置
+    const target = view.state.field(editorInfoField, false)?.file;
+    // 重新解析事项笔记，避免插入拖动期间删除或重命名的旧路径
+    const file = this.app.vault.getAbstractFileByPath(itemPath);
+    if (!target || !(file instanceof TFile)) return false;
+    // 换行与链接作为一次编辑提交，撤销时一起移除
+    const insert =
+      "\n" + this.app.fileManager.generateMarkdownLink(file, target.path);
+    view.dispatch({
+      changes: { from: lastLine.to, insert },
+      selection: { anchor: lastLine.to + insert.length },
+      scrollIntoView: true,
+      userEvent: "input.drop",
+    });
+    view.focus();
+    return true;
+  }
+  /** 点击事项标题时优先切换到已打开的笔记标签页 */
+  async open(item: Item): Promise<void> {
+    // 打开拖动和复制链接共同使用的事项文件
+    const file = this.itemFile(item);
     // 获取能遍历不同标签组并切换焦点的工作区
     const workspace = this.app.workspace;
     // 通过视图状态匹配完整路径，也能识别尚未加载的后台标签页
@@ -292,8 +375,8 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
     await this.repository.status(item, status);
     if (status === "open") await this.checkRollover();
   }
-  /** 右键集中承载手动改期，列表没有常驻改期按钮 */
-  context(item: Item, event: MouseEvent): void {
+  /** 右键集中提供复制链接和允许的事项编辑操作 */
+  context(item: Item, event: MouseEvent, canEdit = true): void {
     // 保存当前处理阶段的事实结果，供后续校验与展示
     const menu = new Menu();
     // 保存当前处理阶段的事实结果，供后续校验与展示
@@ -309,6 +392,27 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
         }),
       );
     };
+    // 菜单打开时记录编辑上下文与所在窗口，便于在分离窗口复制链接
+    const sourcePath = this.app.workspace.getActiveFile()?.path ?? "";
+    // 事件来自事项行，优先使用其所属窗口的剪贴板
+    const contextWindow =
+      (event.currentTarget as HTMLElement | null)?.ownerDocument.defaultView ??
+      event.view ??
+      window;
+    action("复制内部链接", async () => {
+      // 遵循 Obsidian 的链接格式与路径设置
+      const link = this.app.fileManager.generateMarkdownLink(
+        this.itemFile(item),
+        sourcePath,
+      );
+      await contextWindow.navigator.clipboard.writeText(link);
+      this.notify("已复制内部链接");
+    });
+    if (!canEdit || item.legacy) {
+      menu.showAtMouseEvent(event);
+      return;
+    }
+    menu.addSeparator();
     action(item.highlighted ? "取消高亮" : "高亮事项", () =>
       this.repository.highlight(item, !item.highlighted),
     );

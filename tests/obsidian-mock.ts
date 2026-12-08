@@ -1,3 +1,4 @@
+import { StateField, type Extension } from "@codemirror/state";
 import { parse } from "yaml";
 
 /** 模拟宿主线性图标接口，保留按钮节点和交互监听 */
@@ -25,6 +26,11 @@ export class TFile {
   /** 模拟文件路径 */
   constructor(public path: string) {}
 }
+/** 用真实 CodeMirror 字段模拟编辑器关联的 Obsidian 笔记 */
+export const editorInfoField = StateField.define<{ file: TFile | null }>({
+  create: () => ({ file: null }),
+  update: (value) => value,
+});
 /** 模拟库内目录身份，供目录建议过滤文件 */
 export class TFolder {
   /** 目录在笔记库中的相对路径 */
@@ -72,6 +78,8 @@ export class Plugin {
   >();
   /** 自动清理的宿主资源 */
   disposers: (() => void)[] = [];
+  /** 已注册的编辑器扩展可装载到测试用 CodeMirror */
+  editorExtensions: Extension[] = [];
   /** 已注册设置页，验证卡片内容 */
   tabs: unknown[] = [];
   /** 注入模拟公开 App，不侵入插件实现 */
@@ -87,6 +95,10 @@ export class Plugin {
   /** 记录文件事件卸载回调 */
   registerEvent(dispose: () => void): void {
     this.disposers.push(dispose);
+  }
+  /** 捕获插件通过公开 API 注册的编辑器扩展 */
+  registerEditorExtension(extension: Extension): void {
+    this.editorExtensions.push(extension);
   }
   /** 记录视图类型 */
   registerView(type: string, factory: (leaf: unknown) => unknown): void {

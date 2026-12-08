@@ -271,6 +271,9 @@
   height: auto;
   justify-content: flex-start;
 }
+.daylane-root button.daylane-item-title[draggable="true"] {
+  cursor: grab;
+}
 .daylane-root .daylane-item.is-completed button.daylane-item-title {
   color: var(--text-muted);
   text-decoration: line-through;
