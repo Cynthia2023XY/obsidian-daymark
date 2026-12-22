@@ -56,6 +56,8 @@ interface NativeDragManager {
 export default class DaymarkPlugin extends Plugin implements UiHost {
   /** 精简设置，不持久化被移除的旧开关 */
   private preferences: Preferences = { ...DEFAULTS };
+  /** 本次插件会话中唯一正在专注的事项路径 */
+  private focusedPath?: string;
   /** 共享 Markdown 事实索引 */
   repository!: ItemRepository;
   /** 离线正式节假日数据 */
@@ -143,6 +145,19 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
       new ObsidianVault(this.app, this.manifest.dir),
       this.preferences.folder,
       this.preferences.limitToFolder,
+    );
+    this.register(
+      this.repository.changes.subscribe(() => {
+        if (
+          this.focusedPath &&
+          !this.repository.progress.active &&
+          !this.repository.items().some(
+            (item) =>
+              item.path === this.focusedPath && item.status === "open" && !item.legacy,
+          )
+        )
+          this.focusedPath = undefined;
+      }),
     );
     this.rollover = new RolloverService(
       this.repository,
@@ -284,7 +299,7 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
     if (!(file instanceof TFile)) throw new Error("事项文件不存在");
     return file;
   }
-  /** 通过 Obsidian 发起原生拖动，能力不可用时保留复制链接入口 */
+  /** 通过 Obsidian 发起原生拖动，失败时提示原因 */
   startItemDrag(item: Item, event: DragEvent): boolean {
     // 检查宿主接口能否接管本次拖动
     const manager = (this.app as { dragManager?: NativeDragManager })
@@ -302,11 +317,11 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
       }
     } catch (error) {
       this.notify(
-        `无法拖动事项：${error instanceof Error ? error.message : String(error)}。可右键复制内部链接。`,
+        `无法拖动事项：${error instanceof Error ? error.message : String(error)}`,
       );
       return false;
     }
-    this.notify("当前无法拖动事项，可右键复制内部链接。");
+    this.notify("当前无法拖动事项。");
     return false;
   }
   /** 将投到非空文末的事项链接放到下一行，其他落点交给宿主 */
@@ -344,7 +359,7 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
   }
   /** 点击事项标题时优先切换到已打开的笔记标签页 */
   async open(item: Item): Promise<void> {
-    // 打开拖动和复制链接共同使用的事项文件
+    // 按完整路径找到要打开的事项文件
     const file = this.itemFile(item);
     // 获取能遍历不同标签组并切换焦点的工作区
     const workspace = this.app.workspace;
@@ -375,8 +390,31 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
     await this.repository.status(item, status);
     if (status === "open") await this.checkRollover();
   }
-  /** 右键集中提供复制链接和允许的事项编辑操作 */
-  context(item: Item, event: MouseEvent, canEdit = true): void {
+  /** 各事项列表共享当前专注对象 */
+  getFocusedPath(): string | undefined {
+    return this.focusedPath;
+  }
+  /** 开始或结束一次事项专注，结束操作只作用于对应事项 */
+  setItemFocus(item: Item, focused: boolean): void {
+    if (focused) {
+      if (
+        this.focusedPath === item.path ||
+        !this.repository.items().some(
+          (current) =>
+            current.path === item.path && current.status === "open" && !current.legacy,
+        )
+      )
+        return;
+      this.focusedPath = item.path;
+    } else {
+      if (this.focusedPath !== item.path) return;
+      this.focusedPath = undefined;
+    }
+    this.repository.changes.emit();
+  }
+  /** 右键集中提供专注、高亮、改期和删除操作 */
+  context(item: Item, event: MouseEvent): void {
+    if (item.legacy) return;
     // 保存当前处理阶段的事实结果，供后续校验与展示
     const menu = new Menu();
     // 保存当前处理阶段的事实结果，供后续校验与展示
@@ -392,27 +430,13 @@ export default class DaymarkPlugin extends Plugin implements UiHost {
         }),
       );
     };
-    // 菜单打开时记录编辑上下文与所在窗口，便于在分离窗口复制链接
-    const sourcePath = this.app.workspace.getActiveFile()?.path ?? "";
-    // 事件来自事项行，优先使用其所属窗口的剪贴板
-    const contextWindow =
-      (event.currentTarget as HTMLElement | null)?.ownerDocument.defaultView ??
-      event.view ??
-      window;
-    action("复制内部链接", async () => {
-      // 遵循 Obsidian 的链接格式与路径设置
-      const link = this.app.fileManager.generateMarkdownLink(
-        this.itemFile(item),
-        sourcePath,
+    if (item.status === "open") {
+      // 通过当前共享状态区分开始新专注与退出本项
+      const focused = this.focusedPath === item.path;
+      action(focused ? "结束专注" : "开始专注", () =>
+        this.setItemFocus(item, !focused),
       );
-      await contextWindow.navigator.clipboard.writeText(link);
-      this.notify("已复制内部链接");
-    });
-    if (!canEdit || item.legacy) {
-      menu.showAtMouseEvent(event);
-      return;
     }
-    menu.addSeparator();
     action(item.highlighted ? "取消高亮" : "高亮事项", () =>
       this.repository.highlight(item, !item.highlighted),
     );

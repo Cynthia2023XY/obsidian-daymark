@@ -5,6 +5,7 @@ import type { Item } from "../src/domain";
 import { noteContent } from "../src/repository";
 import { editorInfoField, Menu, notices, Plugin, TFile } from "./obsidian-mock";
 import DaymarkPlugin from "../src/main";
+import { CalendarPanel } from "../src/ui";
 /** 仅模拟日期，不冻结首扫分批让步 */
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -706,7 +707,7 @@ describe("单日插件宿主", () => {
     );
     unload(plugin, mock);
   });
-  it("原生拖动解析同名笔记的完整路径，接口不可用时提示复制链接", async () => {
+  it("原生拖动解析同名笔记的完整路径，接口不可用时提示拖动失败", async () => {
     // 使用真实事项和同名文件验证拖动数据中的文件身份
     const { plugin, mock, storage } = pluginFixture();
     storage.files.set("另一个目录/事项.md", "");
@@ -735,7 +736,7 @@ describe("单日插件宿主", () => {
     );
     mock.app.dragManager = undefined;
     expect(plugin.startItemDrag(item, event)).toBe(false);
-    expect(notices).toContain("当前无法拖动事项，可右键复制内部链接。");
+    expect(notices).toContain("当前无法拖动事项。");
     unload(plugin, mock);
   });
   it("Daymark 事项连续投到文末会逐条换行，其他投放仍由宿主处理", async () => {
@@ -795,35 +796,6 @@ describe("单日插件宿主", () => {
     view.destroy();
     unload(plugin, mock);
   });
-  it("只读事项菜单只允许复制链接，使用当前笔记作为链接来源", async () => {
-    // 复用实际菜单回调，验证内容通过宿主接口生成
-    const { plugin, mock } = pluginFixture();
-    await plugin.onload();
-    // 模拟公开链接生成接口返回的内容
-    const generateMarkdownLink = vi.fn(() => "[[Daylane/Items/事项]]");
-    mock.app.fileManager.generateMarkdownLink = generateMarkdownLink;
-    // 通过菜单事件所属窗口的剪贴板记录写入内容
-    const writeText = vi.fn(async () => undefined);
-    // 菜单事件所在窗口提供平台剪贴板替身
-    const view = {
-      navigator: { clipboard: { writeText } },
-    } as unknown as Window;
-    // 模拟分离窗口，避免修改真实全局剪贴板配置
-    const event = new MouseEvent("contextmenu");
-    Object.defineProperty(event, "view", { value: view });
-    plugin.context(plugin.repository.items()[0], event, false);
-    expect(Menu.last!.entries.map((entry) => entry.title)).toEqual([
-      "复制内部链接",
-    ]);
-    Menu.last!.entries[0].action!();
-    await vi.waitFor(() => expect(notices).toContain("已复制内部链接"));
-    expect(generateMarkdownLink).toHaveBeenCalledWith(
-      new TFile("Daylane/Items/事项.md"),
-      "日志/工作记录.md",
-    );
-    expect(writeText).toHaveBeenCalledWith("[[Daylane/Items/事项]]");
-    unload(plugin, mock);
-  });
   it("右键菜单有改期和待办箱入口，不增加自动记录", async () => {
     // 取得当前测试或业务边界，核对完整操作链
     const { plugin, mock } = pluginFixture();
@@ -834,9 +806,72 @@ describe("单日插件宿主", () => {
     expect(Menu.last?.entries.map((entry) => entry.title)).toContain(
       "选择日期……",
     );
+    expect(Menu.last?.entries.map((entry) => entry.title)).not.toContain(
+      "复制内部链接",
+    );
     Menu.last!.entries.find((entry) => entry.title === "移入待办箱")!.action!();
     await vi.waitFor(() => expect(plugin.repository.inbox()).toHaveLength(1));
     expect(plugin.repository.inbox()[0].rolloverCount).toBe(0);
+    unload(plugin, mock);
+  });
+  it("专注只保留一项，其余可展开，完成或结束后恢复列表", async () => {
+    // 通过正式插件宿主与真实日历列表验证专注交互
+    const { plugin, mock } = pluginFixture();
+    await plugin.onload();
+    // 准备当天的两个待办，另有一项用于验证查看其他日期
+    const first = await plugin.repository.create({ title: "先做", date: "2026-10-12" });
+    await plugin.repository.create({ title: "然后做", date: "2026-10-12" });
+    await plugin.repository.create({ title: "明天看", date: "2026-10-13" });
+    // 普通列表与同一日期的只读列表共享数据源
+    const root = document.createElement("div");
+    // 模拟只读内嵌日历，检查专注不会隐藏它的内容
+    const readonlyRoot = document.createElement("div");
+    document.body.append(root, readonlyRoot);
+    // 两个面板独立挂载，也能收到同步的仓库变更
+    const panel = new CalendarPanel(root, plugin);
+    // 只读面板用于确认专注展示的作用范围
+    const readonlyPanel = new CalendarPanel(readonlyRoot, plugin, { interactive: false });
+    // 用右键菜单的实际动作启动或切换当前专注
+    const start = (title: string): void => {
+      [...root.querySelectorAll(".daylane-item-title")]
+        .find((entry) => entry.textContent === title)!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+      Menu.last!.entries.find((entry) => entry.title === "开始专注")!.action!();
+    };
+    start("先做");
+    await vi.waitFor(() => expect(plugin.getFocusedPath()).toBe(first.path));
+    expect(root.querySelectorAll(".daylane-item-focus")).toHaveLength(1);
+    expect(readonlyRoot.querySelector(".daylane-item-focus")).toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-date="2026-10-13"]')!.click();
+    expect(root.querySelector(".daylane-item-title")?.textContent).toBe("明天看");
+    expect(root.querySelector(".daylane-focus-others")).toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-date="2026-10-12"]')!.click();
+    expect(root.querySelector(".daylane-item-focus")).not.toBeNull();
+    // 使用浏览器原生 details 模拟临时展开，再验证数据刷新保留展开
+    const group = root.querySelector<HTMLDetailsElement>(".daylane-focus-others")!;
+    expect(group.open).toBe(false);
+    group.open = true;
+    await plugin.repository.highlight(first, true);
+    expect(root.querySelector<HTMLDetailsElement>(".daylane-focus-others")!.open).toBe(true);
+    start("然后做");
+    await vi.waitFor(() =>
+      expect(root.querySelector(".daylane-item-focus .daylane-item-title")?.textContent).toBe("然后做"),
+    );
+    expect(root.querySelector<HTMLDetailsElement>(".daylane-focus-others")!.open).toBe(false);
+    // 完成第二项后检查普通列表及持久化完成状态
+    root.querySelector<HTMLInputElement>(".daylane-item-focus input")!.click();
+    await vi.waitFor(() => expect(plugin.getFocusedPath()).toBeUndefined());
+    expect(root.querySelector(".daylane-focus-others")).toBeNull();
+    expect(root.querySelectorAll(".daylane-item")).toHaveLength(2);
+    expect(root.querySelector(".daylane-item.is-completed")?.textContent).toContain("然后做");
+    start("先做");
+    await vi.waitFor(() => expect(plugin.getFocusedPath()).toBe(first.path));
+    root.querySelector<HTMLButtonElement>(".daylane-item-focus-controls button")!.click();
+    await vi.waitFor(() => expect(plugin.getFocusedPath()).toBeUndefined());
+    expect(root.querySelector(".daylane-item-focus")).toBeNull();
+    expect(plugin.repository.items().find((item) => item.path === first.path)?.status).toBe("open");
+    panel.dispose();
+    readonlyPanel.dispose();
     unload(plugin, mock);
   });
   it("代码块错误隔离；只注册 daylane，不抢旧 Calendar Plus", async () => {

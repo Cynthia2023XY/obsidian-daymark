@@ -250,7 +250,7 @@ describe("红点月历和单日事项列表", () => {
     const host = await hostFixture();
     await host.repository.create({ title: "可链接的事项" });
     host.startItemDrag = vi.fn(() => true);
-    // 用只读入口验证拖动和复制与事项编辑权限独立
+    // 只读入口仍可拖动标题以插入链接
     const root = document.createElement("div");
     // 待办箱和日历共用同一条标题交互路径
     const panel = new CalendarPanel(root, host, {
@@ -279,11 +279,7 @@ describe("红点月历和单日事项列表", () => {
     await Promise.resolve();
     expect(host.open).toHaveBeenCalledTimes(1);
     title.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
-    expect(host.context).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "可链接的事项" }),
-      expect.any(MouseEvent),
-      false,
-    );
+    expect(host.context).not.toHaveBeenCalled();
     panel.dispose();
   });
   it("待办箱在同面板切换，完成项不被隐藏", async () => {

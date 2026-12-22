@@ -9,10 +9,15 @@
   color: var(--text-normal);
   font-family: var(--font-interface);
 }
-/* 宿主内容区保留滚动；内嵌日历仍随笔记自然排版。 */
+/* 保留面板滚动，隐藏滚动条以保持展开收起时的内容宽度。 */
 .daylane-root.view-content {
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+/* 兼容使用旧版 Electron 的 Obsidian。 */
+.daylane-root.view-content::-webkit-scrollbar {
+  display: none;
 }
 /* 日历按钮高于宿主通用 button 规则，保留原生语义与键盘操作。 */
 .daylane-root button {
@@ -221,6 +226,43 @@
 .daylane-item.is-highlighted:hover {
   background: color-mix(in srgb, var(--daylane-highlight) 30%, transparent);
 }
+.daylane-item-focus {
+  border: 1px solid var(--background-modifier-border);
+  border-inline-start: 3px solid var(--daylane-accent);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.daylane-item-focus-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--font-ui-small);
+  color: var(--text-accent);
+}
+.daylane-item-focus .daylane-items {
+  margin-bottom: 0;
+}
+.daylane-root .daylane-item-focus button.daylane-item-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: block;
+}
+.daylane-focus-others {
+  margin-bottom: 12px;
+}
+.daylane-focus-others > summary > span {
+  font: inherit;
+}
+.daylane-focus-others:not([open]) .daylane-focus-collapse,
+.daylane-focus-others[open] .daylane-focus-expand {
+  display: none;
+}
+.daylane-root .daylane-focus-others button.daylane-item-title {
+  color: var(--text-muted);
+}
 .daylane-root input.daylane-checkbox[type="checkbox"] {
   appearance: none;
   box-shadow: none;
@@ -312,10 +354,12 @@
 .daylane-completed-group {
   margin-bottom: 20px;
 }
-.daylane-completed-group > summary {
+.daylane-completed-group > summary,
+.daylane-focus-others > summary {
   cursor: pointer;
   color: var(--text-muted);
   padding: 6px 0;
+  font-size: inherit;
 }
 .daylane-list-actions button.daylane-completed-toggle,
 .daylane-root button.daylane-inbox-link {

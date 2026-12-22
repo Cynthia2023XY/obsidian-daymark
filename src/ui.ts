@@ -30,8 +30,12 @@ export interface UiHost {
   remove(item: Item): void;
   /** 只改变完成状态 */
   status(item: Item, status: Item["status"]): Promise<void>;
-  /** 右键可复制内部链接，允许编辑时再提供改期等操作 */
-  context(item: Item, event: MouseEvent, canEdit: boolean): void;
+  /** 返回当前会话的专注事项路径 */
+  getFocusedPath?(): string | undefined;
+  /** 更新共享专注状态并通知事项列表 */
+  setItemFocus?(item: Item, focused: boolean): void;
+  /** 可编辑事项的右键操作 */
+  context(item: Item, event: MouseEvent): void;
   /** 打开配置中的旧数据迁移预览 */
   migrate(): void;
   /** 可见错误出口 */
@@ -95,6 +99,8 @@ export class CalendarPanel {
   private inboxPage: boolean;
   /** 当前视图是否把已完成事项集中收起，不修改笔记状态 */
   private completedCollapsed = false;
+  /** 保留当前视图临时展开的同一专注事项分组 */
+  private focusGroup?: HTMLDetailsElement;
   /** 事项订阅卸载函数 */
   private unsubscribe: () => void;
   /** 下方列表区域 */
@@ -373,6 +379,54 @@ export class CalendarPanel {
     const heading = element(parent, "header", "daylane-list-header");
     element(heading, "h3", "", title);
     element(heading, "span", "", items.length + " 项重要事项");
+    // 在当前列表中查找专注事项，浏览其他日期时照常显示其事项
+    const focusedPath = this.host.getFocusedPath?.();
+    // 只读列表保留原展示，完成项自动退出专注
+    const focused = this.options.interactive === false || !focusedPath
+      ? undefined
+      : items.find((item) => item.path === focusedPath && item.status === "open");
+    // 数据刷新时维持同一事项的临时展开，切换事项时默认收起
+    const expanded =
+      this.focusGroup?.dataset.path === focused?.path &&
+      this.focusGroup?.open === true;
+    this.focusGroup = undefined;
+    if (focused) {
+      // 当前事项置于列表开头，并提供独立的结束入口
+      const focus = element(parent, "section", "daylane-item-focus");
+      // 将进行中标识与退出按钮放在同一行
+      const controls = element(focus, "div", "daylane-item-focus-controls");
+      element(controls, "strong", "", "进行中");
+      button(
+        controls,
+        "结束专注",
+        () => this.host.setItemFocus?.(focused, false),
+        this.host.notify,
+        "daylane-text-button",
+      );
+      this.renderItem(element(focus, "ul", "daylane-items"), focused);
+      if (items.length > 1) {
+        // 原生折叠支持键盘浏览，其余事项仍可通过右键切换专注
+        const group = element(parent, "details", "daylane-focus-others");
+        group.dataset.path = focused.path;
+        group.open = expanded;
+        this.focusGroup = group;
+        // 折叠入口随原生展开状态显示对应动作
+        const summary = element(group, "summary");
+        element(
+          summary,
+          "span",
+          "daylane-focus-expand",
+          `展开其余 ${items.length - 1} 项`,
+        );
+        element(summary, "span", "daylane-focus-collapse", "收起其余事项");
+        // 临时展开时仍使用常规事项行
+        const others = element(group, "ul", "daylane-items");
+        // 保留其余事项原有的展示顺序
+        for (const item of items)
+          if (item !== focused) this.renderItem(others, item);
+      }
+      return;
+    }
     // 保存当前处理阶段的事实结果，供后续校验与展示
     const list = element(parent, "ul", "daylane-items");
     // 折叠时为完成项提供可单独展开的原生分组，未完成项继续直接显示
@@ -388,55 +442,61 @@ export class CalendarPanel {
       completedList = element(group, "ul", "daylane-items");
     }
     // 逐项处理当前业务集合，保留每项自己的状态与结果
-    for (const item of items) {
-      // 呈现单条事项详情与明确操作入口
-      const row = element(
+    for (const item of items)
+      this.renderItem(
         item.status === "completed" && completedList ? completedList : list,
-        "li",
-        "daylane-item" + (item.status === "completed" ? " is-completed" : ""),
+        item,
       );
-      row.classList.toggle("is-highlighted", item.highlighted === true);
-      // 保存当前处理阶段的事实结果，供后续校验与展示
-      const check = element(row, "input", "daylane-checkbox");
-      check.type = "checkbox";
-      check.checked = item.status === "completed";
-      check.disabled = this.options.interactive === false || item.legacy;
-      check.setAttribute("aria-label", "完成 " + item.title);
-      check.addEventListener("change", () => {
-        check.disabled = true;
-        this.host
-          .status(item, check.checked ? "completed" : "open")
-          .catch((error) => {
-            check.checked = item.status === "completed";
-            this.host.notify(String(error));
-          })
-          .finally(() => {
-            check.disabled = this.options.interactive === false || item.legacy;
-          });
-      });
-      // 保留标题按钮的鼠标和键盘打开行为，并在标题上提供拖动
-      const itemTitle = button(
+  }
+  /** 共用常规事项和专注事项的完成、打开、拖动与右键行为 */
+  private renderItem(list: HTMLElement, item: Item): void {
+    // 呈现单条事项详情与明确操作入口
+    const row = element(
+      list,
+      "li",
+      "daylane-item" + (item.status === "completed" ? " is-completed" : ""),
+    );
+    row.classList.toggle("is-highlighted", item.highlighted === true);
+    // 保存当前处理阶段的事实结果，供后续校验与展示
+    const check = element(row, "input", "daylane-checkbox");
+    check.type = "checkbox";
+    check.checked = item.status === "completed";
+    check.disabled = this.options.interactive === false || item.legacy;
+    check.setAttribute("aria-label", "完成 " + item.title);
+    check.addEventListener("change", () => {
+      check.disabled = true;
+      this.host
+        .status(item, check.checked ? "completed" : "open")
+        .catch((error) => {
+          check.checked = item.status === "completed";
+          this.host.notify(String(error));
+        })
+        .finally(() => {
+          check.disabled = this.options.interactive === false || item.legacy;
+        });
+    });
+    // 保留标题按钮的鼠标和键盘打开行为，并在标题上提供拖动
+    const itemTitle = button(
+      row,
+      item.title,
+      () => this.host.open(item),
+      this.host.notify,
+      "daylane-item-title",
+    );
+    if (this.host.startItemDrag) this.bindItemDrag(itemTitle, item);
+    // 只对可编辑事项提供删除入口和右键菜单
+    const canEdit = this.options.interactive !== false && !item.legacy;
+    if (canEdit) {
+      button(
         row,
-        item.title,
-        () => this.host.open(item),
+        "×",
+        () => this.host.remove(item),
         this.host.notify,
-        "daylane-item-title",
-      );
-      if (this.host.startItemDrag) this.bindItemDrag(itemTitle, item);
-      // 只读和旧格式事项仍可复制链接，菜单不提供写入操作
-      const canEdit = this.options.interactive !== false && !item.legacy;
-      if (canEdit) {
-        button(
-          row,
-          "×",
-          () => this.host.remove(item),
-          this.host.notify,
-          "daylane-delete",
-        ).setAttribute("aria-label", "删除 " + item.title);
-      }
+        "daylane-delete",
+      ).setAttribute("aria-label", "删除 " + item.title);
       row.addEventListener("contextmenu", (event) => {
         event.preventDefault();
-        this.host.context(item, event, canEdit);
+        this.host.context(item, event);
       });
     }
   }
