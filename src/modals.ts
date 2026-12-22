@@ -90,10 +90,10 @@ export class DateModal extends Modal {
   ) {
     super(app);
   }
-  /** 只选择今天或未来日期，累计次数明确保留 */
+  /** 支持补填历史日期，手动改期保留累计流转次数 */
   onOpen(): void {
     this.contentEl.replaceChildren();
-    this.setTitle("安排「" + this.item.title + "」");
+    this.setTitle("安排“" + this.item.title + "”");
     // 组织单次事项编辑，成功写入后才关闭表单
     const form = element(this.contentEl, "form", "daylane-date-form");
     element(
@@ -110,10 +110,7 @@ export class DateModal extends Modal {
     input.placeholder = "YYYY-MM-DD";
     input.setAttribute("aria-label", "指定日期，格式为 YYYY-MM-DD");
     input.required = true;
-    input.value =
-      this.item.date && this.item.date >= localDay()
-        ? this.item.date
-        : localDay();
+    input.value = this.item.date ?? localDay();
     // 逐项记录可解释的失败，不把部分失败报告成全部成功
     const errors = element(form, "p", "daylane-form-error");
     errors.setAttribute("role", "alert");
@@ -146,11 +143,10 @@ export class DateModal extends Modal {
       calendar.replaceChildren();
       // 月份导航仅浏览，不偷偷改动当前日期
       const navigation = element(calendar, "div", "daylane-date-navigation");
-      // 防止浏览今天之前整月，未来月份可自由切换
+      // 向前浏览以补选以前月份的日期
       const previous = element(navigation, "button", "", "‹");
       previous.type = "button";
       previous.setAttribute("aria-label", "上个月");
-      previous.disabled = month <= localDay().slice(0, 7);
       previous.addEventListener("click", () => {
         month = shiftMonth(month, -1);
         render();
@@ -178,7 +174,7 @@ export class DateModal extends Modal {
         element(grid, "span", "daylane-date-weekday", weekday);
       // 保持完整六周布局，跨月日期仍显示完整可访问标签
       for (const date of monthDays(month, true)) {
-        // 每个日期都是独立按钮，过去日期禁止选择
+        // 每个日期都是独立按钮，可直接选择跨月日期
         const day = element(
           grid,
           "button",
@@ -187,7 +183,6 @@ export class DateModal extends Modal {
         );
         day.type = "button";
         day.dataset.date = date;
-        day.disabled = date < localDay();
         day.setAttribute("aria-label", date);
         day.setAttribute("aria-pressed", String(date === input.value));
         day.classList.toggle("is-selected", date === input.value);
@@ -202,7 +197,7 @@ export class DateModal extends Modal {
       }
     };
     input.addEventListener("input", () => {
-      if (validDay(input.value) && input.value >= localDay()) {
+      if (validDay(input.value)) {
         month = input.value.slice(0, 7);
         errors.textContent = "";
         render();
@@ -213,7 +208,7 @@ export class DateModal extends Modal {
       form,
       "small",
       "daylane-muted",
-      "点击日期或输入 YYYY-MM-DD，再确认保存。灰色日期不可选择。",
+      "点击日期或输入 YYYY-MM-DD，再确认保存。",
     );
     // 保存或模拟持久化边界，检查写入成功后再确认完成
     const save = element(form, "button", "mod-cta", "确认日期");
@@ -221,8 +216,8 @@ export class DateModal extends Modal {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (save.disabled) return;
-      if (!validDay(input.value) || input.value < localDay()) {
-        errors.textContent = "请选择今天或未来的有效日期";
+      if (!validDay(input.value)) {
+        errors.textContent = "请输入有效日期，格式为 YYYY-MM-DD";
         return;
       }
       save.disabled = true;

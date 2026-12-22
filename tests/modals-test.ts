@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import { DateModal, ItemModal, ImportModal } from "../src/modals";
 import { hostFixture } from "./ui-host";
-import { addDays, localDay } from "../src/domain";
+import { addDays, DEFAULTS, localDay, shiftMonth } from "../src/domain";
+import { HolidayService } from "../src/holidays";
+import { RolloverService } from "../src/rollover";
 /** 迁移摘要由浏览器标准接口提供 */
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
@@ -51,23 +53,61 @@ describe("名称输入和独立日期选择", () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     await vi.waitFor(() => expect(host.repository.inbox()).toHaveLength(1));
   });
-  it("手动日期弹窗只有日期，不出现状态和项目字段", async () => {
+  it("手动输入历史日期可补记已完成事项，自动流转保留该日期", async () => {
     // 模拟宿主动作边界，组件使用真实业务服务
     const host = await hostFixture();
-    // 保存或模拟持久化边界，检查写入成功后再确认完成
-    const save = vi.fn(async () => undefined);
-    // 保存当前处理阶段的事实结果，供后续校验与展示
-    const modal = new DateModal({} as never, host.repository.items()[0], save);
+    // 用已完成且有流转记录的事项模拟补记
+    const item = host.repository.items()[0];
+    await host.repository.mutate(item, (fields) => {
+      fields["daylane-status"] = "completed";
+      fields["daylane-rollover-count"] = 2;
+      return true;
+    });
+    // 通过正式的改期方法保存日期
+    const modal = new DateModal({} as never, host.repository.items()[0], (date) =>
+      host.repository.schedule(item, date),
+    );
     modal.onOpen();
     expect(modal.contentEl.querySelectorAll("input")).toHaveLength(1);
     expect(modal.contentEl.querySelectorAll("select")).toHaveLength(0);
-    // 使用未来日期，避免固定日期过期后触发禁止改到过去的业务校验
-    const future = addDays(localDay(), 1);
-    (modal.contentEl.querySelector("input") as HTMLInputElement).value = future;
-    modal.contentEl
-      .querySelector("form")!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
-    await vi.waitFor(() => expect(save).toHaveBeenCalledWith(future));
+    // 使用固定的历史日期验证输入同步与持久化
+    const past = "2024-02-29";
+    // 通过同一个表单先验证非法日期，再提交流转目标
+    const form = modal.contentEl.querySelector("form")!;
+    // 文本输入允许补记月历当前视图以外的日期
+    const input = form.querySelector("input")!;
+    input.value = "2025-02-29";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(form.querySelector('[role="alert"]')!.textContent).toContain(
+      "有效日期",
+    );
+    input.value = past;
+    input.dispatchEvent(new Event("input"));
+    expect(form.querySelector(".is-selected")?.getAttribute("data-date")).toBe(
+      past,
+    );
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(modal.contentEl.childElementCount).toBe(0));
+    // 重新检查流转，确认完成事项仍归属实际完成日期
+    const service = new RolloverService(
+      host.repository,
+      new HolidayService(),
+      () => DEFAULTS,
+    );
+    expect((await service.run("2024-03-01")).changed).toBe(0);
+    expect(host.repository.items()[0]).toMatchObject({
+      date: past,
+      status: "completed",
+      rolloverCount: 2,
+    });
+    // 再次打开改期时保留已保存的历史日期
+    const reopened = new DateModal(
+      {} as never,
+      host.repository.items()[0],
+      async () => undefined,
+    );
+    reopened.onOpen();
+    expect(reopened.contentEl.querySelector("input")!.value).toBe(past);
   });
   it("迁移先显示原文保护选项，不在打开时写文件", async () => {
     // 模拟宿主动作边界，组件使用真实业务服务
@@ -112,7 +152,7 @@ describe("名称输入和独立日期选择", () => {
       expect(save).toHaveBeenCalledWith(`${year + 1}-01-05`),
     );
   });
-  it("过去日期不能点击，快捷选择同步月历，失败后保留日期以便重试", async () => {
+  it("上个月的日期可以点击，快捷选择同步月历，失败后保留日期以便重试", async () => {
     // 使用真实业务事项构造独立弹窗
     const host = await hostFixture();
     // 模拟保存失败，不丢弃用户已经选择的日期
@@ -126,11 +166,16 @@ describe("名称输入和独立日期选择", () => {
       save,
     );
     modal.onOpen();
-    // 月历中所有过去日期都必须禁用
-    const past = [
-      ...modal.contentEl.querySelectorAll<HTMLButtonElement>("[data-date]"),
-    ].filter((day) => day.dataset.date! < localDay());
-    expect(past.every((day) => day.disabled)).toBe(true);
+    // 上月中旬应可通过翻页找到并点击
+    const past = shiftMonth(localDay().slice(0, 7), -1) + "-15";
+    modal.contentEl
+      .querySelector<HTMLButtonElement>('[aria-label="上个月"]')!
+      .click();
+    modal.contentEl
+      .querySelector<HTMLButtonElement>(`[data-date="${past}"]`)!
+      .click();
+    expect(modal.contentEl.querySelector("input")!.value).toBe(past);
+    expect(save).not.toHaveBeenCalled();
     modal.contentEl
       .querySelector<HTMLButtonElement>(
         ".daylane-date-shortcuts button:nth-child(2)",
